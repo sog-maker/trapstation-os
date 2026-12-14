@@ -18,7 +18,7 @@ def unpack(b):
 
 def generate():
     bank = json.loads((ROOT/'assets/fm6/trapstation-fm6-bank.json').read_text(encoding='utf-8'))
-    # K4 kit records store FM6 edits relative to these exact factory voices.
+
     voices = b''.join(bytes(record['values']) for record in bank)
     if hashlib.sha256(voices).hexdigest() != '4c1bc9d44f5aa5acf03c873ee7d4bd1b703de4406a64bd8e29d78f8cf234c243':
         raise ValueError('Keep the original K4 decoding table when changing the FM6 bank')

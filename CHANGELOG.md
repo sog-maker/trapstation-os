@@ -1,8 +1,20 @@
 # Changelog
 
-## TRAPSTATION OS 1.1.0.3 – test build 1.1.0.2-dsp1
+## TRAPSTATION OS 1.1.0.3 (2026-12-14) – sound engine, boot screen, kit messages
 
-- Firmware package `felucca-1.1.0.2-dsp1.fwsc` (identity FM-1_511) from the DSP state of the 1.1.0.2 line. Builds byte for byte with `./build.sh --release 1.1.0.2-dsp1`; SHA-256 in SHA256SUMS of the release.
+### Changed
+- **Sound engine:** it needs much less processor time. Its peak load per audio block fell from about 3.1 ms to 1.3 ms. A mix of the second core that is not ready in time is dropped, instead of waiting up to 4 ms.
+- **Boot screen:** a new boot animation.
+- **Screen:** a new colour scheme. Titles and card values use the same font as the rest of the screen.
+
+### Fixed
+- **Kits:** a kit that cannot be saved or loaded says why: `KIT MEMORY FULL`, `KIT LOCKS FULL`, `KIT SAMPLE MISSING` or `KIT DATA ERROR`. A saved kit shows `KIT SAVED`.
+
+### Good to know
+- Kits saved with 1.1.0.3 use a new format. Going back to 1.1.0.2 may show them as empty.
+- A kit whose sample is no longer on the FM-1 does not load.
+
+Identity `FM-1_511`.
 
 ## TRAPSTATION OS 1.1.0.2 (2026-11-16) – kits with FM6 tracks
 

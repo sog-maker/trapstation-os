@@ -295,7 +295,7 @@ static void gh_sequencer(const gb_view_t *v)
     for (r = 0; r < NTRK; r++) {
         int32_t y = 37 + 21 * (int32_t)r;
         char n[3] = {'T', (char)('1' + r), 0};
-        px_string(7,y+12,8,n,GH_WHITE,GA_S,18);
+        gh_t(7,y+12,9,n,GH_WHITE,GH_DARK,GA_S);
         for (i = 0; i < 16u; i++) {
             int32_t x = 30 + (int32_t)(i * 127u / 10u), hit = (v->ov_hit[r] >> i) & 1u, in = i < v->ov_len[r];
             uint16_t c = hit ? GH_TRK(r) : GH_LBL;

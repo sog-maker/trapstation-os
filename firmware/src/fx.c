@@ -796,8 +796,7 @@ static void mix_block(int32_t *out, uint32_t n)
             mix_part(&trk[i], n, &mx[0]);
     if (m) {
         const mixsum_t *sm = &mx[1];
-        /* A timed-out job may already have advanced oscillator or effect state.
-         * Discard its incomplete mix. The HAL holds the core before returning. */
+
         if (!C1_WAIT()) for (i = 0; i < n; i++) {
             mix_l[i] += sm->l[i];
             mix_r[i] += sm->r[i];

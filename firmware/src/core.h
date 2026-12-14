@@ -7,6 +7,10 @@
 #define TRAP_UX_TEST 0
 #endif
 
+#ifndef TRAP_OTA_DIAG
+#define TRAP_OTA_DIAG 0
+#endif
+
 #define NVOICE 8
 #define NPART 6
 #define NTRK NPART

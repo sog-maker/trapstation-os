@@ -147,7 +147,7 @@ static void ota_service(void)
     uint32_t d = ota_take();
     if (d == 7u && ota_dec[2] == 0x11)
         ota_reply_identity();
-#if TRAP_UX_TEST
+#if TRAP_OTA_DIAG
     else if (d == 7u && ota_dec[2] == 0x71u) {
         uint8_t sample[40];
         ota_wr32(sample, 2u);

@@ -53,7 +53,7 @@ _Static_assert(sizeof(gb_sobj_t) <= 3840u, "32 sounds in a storage object");
 _Static_assert(sizeof(gb_kobj_t) <= 3840u, "3 kits in a storage object");
 _Static_assert(GB_KOBJ * GB_KPER >= GB_KITS, "every kit has a place");
 static gb_sobj_t gb_so[GB_SOBJ] __attribute__((section(".pool")));
-/* The three variable-length records share one existing A/B flash object. */
+
 #define GB_K4MAGIC 0x344B4247u
 #define GB_KCAP 3840u
 typedef struct {
@@ -78,7 +78,7 @@ typedef struct {
     int16_t fx[NTRK][3];
 #endif
 } gb_snapshot_t;
-/* Migration runs once during initialization, before a snapshot can be used. */
+
 static union {
     gb_snd_t old_sounds[GB_SOBJ*2u*GB_SLOTS];
     gb_kobj_old_t four_track;
@@ -93,7 +93,7 @@ static unsigned gb_offset(const gb_packed_bank_t *bank,unsigned slot)
     for(unsigned i=0;i<slot;i++) n+=bank->len[i];
     return n;
 }
-/* Literal packets and repeated-byte packets, both limited to 128 bytes. */
+
 static unsigned gb_encode(uint8_t *dst,unsigned cap,const void *record,unsigned size)
 {
     const uint8_t *p=(const uint8_t *)record;
@@ -112,7 +112,7 @@ static unsigned gb_encode(uint8_t *dst,unsigned cap,const void *record,unsigned 
             dst[w++]=len-1u;memcpy(dst+w,p+start,len);w+=len;
         }
     }
-    /* Old-format slots have no extension. Materialize its zeros on decode. */
+
     for(unsigned rest=sizeof(gb_snapshot_t)-size;rest;){
         unsigned n=rest>128u?128u:rest;
         if(cap-w<2)return 0;
@@ -185,7 +185,6 @@ static void gb_kit_old_load(uint32_t o)
     }
 }
 
-
 static gb_snd_t *gb_slot(uint32_t mach, uint32_t slot);
 
 static void gb_pool_move(void)
@@ -219,7 +218,6 @@ static void gb_pool_move(void)
             *gb_slot(pl, fill[pl]++) = old[i];
     }
 }
-
 
 static void gb_store_init(void)
 {
