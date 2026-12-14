@@ -889,7 +889,7 @@ const TEXT = {
     intro: "Connect the FM-1 by USB. (Works in Chrome or Edge.)",
     warn: "Do not unplug the USB cable while writing.",
     install: "Install",
-    fileTitle: "Install from a file (test builds)",
+    fileTitle: "Install from a file",
     fileHelp: "Choose the TRAPSTATION .fwsc file you were given, then press Install above. The browser checks the file itself; it is not sent anywhere.",
     fileLabel: "TRAPSTATION .fwsc file", fileReady: "Ready to install: ", fileBad: "Not a TRAPSTATION file: ",
     tip: "Tip for the best sound: after installing, turn the 4th knob (CPU) on the CLOCK page to the right and switch the FM-1 off and on. The second core then helps out (it shows “2CPU”): less load and a fuller sound.",
@@ -1032,7 +1032,7 @@ const sayErr = (e) => {
   log(String(e && e.stack || e));
 };
 let image = null;
-const meta = {"version": "1.1.0.2", "product": "FM-1_511", "pkg": "../../firmware/trapstation-os-1.1.0.2.fwsc"};
+const meta = {"version": "1.1.0.3", "product": "FM-1_511", "pkg": "../../firmware/trapstation-os-1.1.0.3.fwsc"};
 let product = meta.product;
 
 let writing = false, stock = null, stockFileEpoch = 0;
