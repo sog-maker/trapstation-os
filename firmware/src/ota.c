@@ -147,6 +147,26 @@ static void ota_service(void)
     uint32_t d = ota_take();
     if (d == 7u && ota_dec[2] == 0x11)
         ota_reply_identity();
+#if TRAP_UX_TEST
+    else if (d == 7u && ota_dec[2] == 0x71u) {
+        uint8_t sample[40];
+        ota_wr32(sample, 2u);
+        ota_wr32(sample+4, audio_halves);
+        ota_wr32(sample+8, song.cpu_q8);
+        ota_wr32(sample+12, audio_max_us);
+        ota_wr32(sample+16, felucca_dbg.late);
+        ota_wr32(sample+20, shed_count);
+        ota_wr32(sample+24, felucca_dbg.ui_frames);
+        ota_wr32(sample+28, song.playing);
+        ota_wr32(sample+32, audio_wall_max_us);
+#if FELUCCA_CPU2
+        ota_wr32(sample+36, fm1_c1_wait_max / FM1_TICKS_PER_US);
+#else
+        ota_wr32(sample+36, 0u);
+#endif
+        ota_send_msg(0x71,sample,sizeof sample);
+    }
+#endif
 #if FELUCCA_MIRROR
     else if (d >= 7u && ota_dec[2] == 0x70)
         mir_cmd(ota_dec + 6, d - 7u);

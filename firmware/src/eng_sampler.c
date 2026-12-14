@@ -218,7 +218,7 @@ static void smp_len_set(smp_v_t *h, smp_g_t *g)
     if (h->mode == SM_LOOP || h->mode == SM_PING) {
         g->cf = g->L / 4u < 256u ? g->L / 4u : 256u;
         g->Lp = g->L - g->cf;
-        g->cfw = 32768u / g->cf;
+        g->cfw = g->cf ? 32768u / g->cf : 0u;
         g->per = h->mode == SM_LOOP ? g->Lp : 2u * g->Lp;
     }
 }
@@ -407,10 +407,9 @@ static void sampler_note_on(track_t *t, voice_t *v)
             uint32_t a = (uint32_t)(((uint64_t)s->pos[si] * n) >> 16), b = (uint32_t)(((uint64_t)s->pos[si + 1] * n) >> 16);
             if (b > n)
                 b = n;
-            if (b < a + 65u)
-                b = a + 65u <= n ? a + 65u : n;
-            if (a > b - 65u && b >= 65u)
-                a = b - 65u;
+            uint32_t minimum = n < 65u ? n : 65u;
+            if (a > n - minimum) a = n - minimum;
+            if (b < a + minimum) b = a + minimum;
             h->sl = 1;
             h->g[2].L = b - a;
             h->dq = SMP_PTR(h->off + (h->mode == SM_REV ? b - 1u : a));

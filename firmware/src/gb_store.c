@@ -53,8 +53,91 @@ _Static_assert(sizeof(gb_sobj_t) <= 3840u, "32 sounds in a storage object");
 _Static_assert(sizeof(gb_kobj_t) <= 3840u, "3 kits in a storage object");
 _Static_assert(GB_KOBJ * GB_KPER >= GB_KITS, "every kit has a place");
 static gb_sobj_t gb_so[GB_SOBJ] __attribute__((section(".pool")));
-static gb_kobj_t gb_ko[GB_KOBJ] __attribute__((section(".pool")));
-static uint8_t gb_dirty, gb_ready;
+/* The three variable-length records share one existing A/B flash object. */
+#define GB_K4MAGIC 0x344B4247u
+#define GB_KCAP 3840u
+typedef struct {
+    uint32_t magic;
+    uint16_t len[GB_KPER];
+    uint8_t bytes[GB_KCAP - 10u];
+} gb_packed_bank_t;
+typedef union { gb_kobj_t old; gb_packed_bank_t packed; } gb_bank_t;
+_Static_assert(sizeof(gb_bank_t)==GB_KCAP,"kit bank sector");
+static gb_bank_t gb_banks[GB_KOBJ] __attribute__((section(".pool")));
+typedef struct {
+    gb_kit_t kit;
+    uint8_t extended, mute[NTRK], probability[NTRK], comb;
+    int16_t master[G_COUNT], tape[TF_COUNT];
+    int8_t dj[NTRK];
+    smp_sl_t slices[NTRK];
+    uint32_t sample_crc[NTRK], sample_len[NTRK];
+    uint16_t sample_rate[NTRK];
+    int16_t param_delta[NTRK][P_COUNT];
+#if TRAP_FM6_TEST
+    uint8_t patch[NTRK][155];
+    int16_t fx[NTRK][3];
+#endif
+} gb_snapshot_t;
+/* Migration runs once during initialization, before a snapshot can be used. */
+static union {
+    gb_snd_t old_sounds[GB_SOBJ*2u*GB_SLOTS];
+    gb_kobj_old_t four_track;
+    gb_kobj2_t six_track;
+    struct { gb_snapshot_t snapshot; gb_packed_bank_t stage; } current;
+} gb_scratch __attribute__((section(".pool")));
+#define gb_snap gb_scratch.current.snapshot
+#define gb_stage gb_scratch.current.stage
+static unsigned gb_offset(const gb_packed_bank_t *bank,unsigned slot)
+{
+    unsigned n=0;
+    for(unsigned i=0;i<slot;i++) n+=bank->len[i];
+    return n;
+}
+/* Literal packets and repeated-byte packets, both limited to 128 bytes. */
+static unsigned gb_encode(uint8_t *dst,unsigned cap,const void *record,unsigned size)
+{
+    const uint8_t *p=(const uint8_t *)record;
+    unsigned i=0,w=0;
+    while(i<size){
+        unsigned start=i,run=1;
+        while(run<128 && i+run<size && p[i+run]==p[i])run++;
+        if(run>=3){
+            if(cap-w<2)return 0;
+            dst[w++]=128u+run-1u;dst[w++]=p[i];i+=run;
+        }else{
+            do {i++;} while(i<size && i-start<128 &&
+                !(i+2<size && p[i]==p[i+1] && p[i]==p[i+2]));
+            unsigned len=i-start;
+            if(cap-w<1+len)return 0;
+            dst[w++]=len-1u;memcpy(dst+w,p+start,len);w+=len;
+        }
+    }
+    /* Old-format slots have no extension. Materialize its zeros on decode. */
+    for(unsigned rest=sizeof(gb_snapshot_t)-size;rest;){
+        unsigned n=rest>128u?128u:rest;
+        if(cap-w<2)return 0;
+        dst[w++]=(uint8_t)(127+n);dst[w++]=0;rest-=n;
+    }
+    return w;
+}
+static int gb_decode(const gb_packed_bank_t *bank,unsigned slot,gb_snapshot_t *snap)
+{
+    unsigned at=gb_offset(bank,slot),n=bank->len[slot],i=0,w=0;
+    uint8_t *dst=(uint8_t *)snap;
+    if(at>sizeof bank->bytes || n>sizeof bank->bytes-at)return 0;
+    const uint8_t *p=bank->bytes+at;
+    while(i<n){
+        unsigned tag=p[i++],len=1+(tag&127);
+        if(len>sizeof *snap-w)return 0;
+        if(tag&128){if(i==n)return 0;memset(dst+w,p[i++],len);}
+        else {if(len>n-i)return 0;memcpy(dst+w,p+i,len);i+=len;}
+        w+=len;
+    }
+    return w==sizeof *snap && snap->kit.used==1 && snap->extended<=1;
+}
+
+static uint8_t gb_dirty, gb_ready, gb_kit_pending;
+static uint32_t gb_retry_ms;
 
 static int gb_sound_id(uint32_t id)
 {
@@ -71,12 +154,12 @@ static gb_kit_t *gb_kit(uint32_t k);
 
 static void gb_kit_old_load(uint32_t o)
 {
-    static gb_kobj_old_t old __attribute__((section(".pool")));
+    gb_kobj_old_t *old=&gb_scratch.four_track;
     uint32_t i, j, k;
-    if (st_load(OBJ_GB0 + GB_SOBJ + o, &old, sizeof old) != (int)sizeof old || old.magic != GB_MAGIC)
+    if (st_load(OBJ_GB0 + GB_SOBJ + o, old,sizeof *old) != (int)sizeof *old || old->magic != GB_MAGIC)
         return;
     for (i = 0; i < 4u; i++) {
-        const gb_kit_old_t *ok = &old.k[i];
+        const gb_kit_old_t *ok = &old->k[i];
         gb_kit_t *kt;
         k = o * 4u + i;
         if (k >= GB_KITS || !ok->used)
@@ -96,17 +179,18 @@ static void gb_kit_old_load(uint32_t o)
                     kt->mac[j].trk[n] = PM_G;
         }
         memcpy(kt->g, ok->g, sizeof kt->g);
-        gb_ko[k / GB_KPER].magic = GB_K3MAGIC;
-        gb_ko[k / GB_KPER].np = old.np;
+        gb_banks[k / GB_KPER].old.magic = GB_K3MAGIC;
+        gb_banks[k / GB_KPER].old.np = old->np;
         gb_dirty |= (uint8_t)(1u << (GB_SOBJ + k / GB_KPER));
     }
 }
+
 
 static gb_snd_t *gb_slot(uint32_t mach, uint32_t slot);
 
 static void gb_pool_move(void)
 {
-    static gb_snd_t old[GB_SOBJ * 2u * GB_SLOTS] __attribute__((section(".pool")));
+    gb_snd_t *old=gb_scratch.old_sounds;
     uint8_t fill[GB_MACH] = {0};
     uint32_t o, i, n = 0;
     for (o = 0; o < GB_SOBJ; o++) {
@@ -136,6 +220,7 @@ static void gb_pool_move(void)
     }
 }
 
+
 static void gb_store_init(void)
 {
     uint32_t o, old = 0;
@@ -156,24 +241,27 @@ static void gb_store_init(void)
         gb_pool_move();
     for (o = 0; o < GB_KOBJ; o++) {
 #if FELUCCA_FLASH
-        static gb_kobj2_t k2 __attribute__((section(".pool")));
-        if (st_load(OBJ_GB0 + GB_SOBJ + o, &gb_ko[o], sizeof gb_ko[o]) == (int)sizeof gb_ko[o] && gb_ko[o].magic == GB_K3MAGIC)
+        gb_kobj2_t *k2=&gb_scratch.six_track;
+        int bytes=st_load(OBJ_GB0 + GB_SOBJ + o,&gb_banks[o],sizeof gb_banks[o]);
+        if(bytes==(int)sizeof(gb_packed_bank_t) && gb_banks[o].packed.magic==GB_K4MAGIC)
             continue;
-        if (st_load(OBJ_GB0 + GB_SOBJ + o, &k2, sizeof k2) == (int)sizeof k2 && k2.magic == GB_KMAGIC) {
+        if(bytes==(int)sizeof(gb_kobj_t) && gb_banks[o].old.magic==GB_K3MAGIC)
+            continue;
+        if (st_load(OBJ_GB0 + GB_SOBJ + o, k2, sizeof *k2) == (int)sizeof *k2 && k2->magic == GB_KMAGIC) {
             uint32_t i;
-            memset(&gb_ko[o], 0, sizeof gb_ko[o]);
-            gb_ko[o].magic = GB_K3MAGIC;
-            gb_ko[o].np = k2.np;
+            memset(&gb_banks[o].old, 0, sizeof gb_banks[o].old);
+            gb_banks[o].old.magic = GB_K3MAGIC;
+            gb_banks[o].old.np = k2->np;
             for (i = 0; i < GB_KPER; i++)
-                memcpy(&gb_ko[o].k[i], &k2.k[i], sizeof k2.k[i]);
+                memcpy(&gb_banks[o].old.k[i], &k2->k[i], sizeof k2->k[i]);
             gb_dirty |= (uint8_t)(1u << (GB_SOBJ + o));
             continue;
         }
 #endif
-        memset(&gb_ko[o], 0, sizeof gb_ko[o]);
+        memset(&gb_banks[o].old, 0, sizeof gb_banks[o].old);
     }
 #if FELUCCA_FLASH
-    for (o = 0; o < GB_KOBJ && gb_ko[o].magic != GB_K3MAGIC; o++)
+    for (o = 0; o < GB_KOBJ && gb_banks[o].old.magic != GB_K4MAGIC && gb_banks[o].old.magic != GB_K3MAGIC; o++)
         ;
     if (o == GB_KOBJ)
         for (o = 0; o < 3u; o++)
@@ -185,14 +273,22 @@ static void gb_store_poll(void)
 {
 #if FELUCCA_FLASH
     uint32_t o;
-    if (!gb_dirty || !autosave_quiet())
+    if (!gb_dirty || !autosave_quiet() || (gb_retry_ms && (int32_t)(fm1_ms-gb_retry_ms)<0))
         return;
     for (o = 0; o < GB_SOBJ + GB_KOBJ; o++)
         if ((gb_dirty >> o) & 1u) {
-            const void *src = o < GB_SOBJ ? (const void *)&gb_so[o] : (const void *)&gb_ko[o - GB_SOBJ];
-            uint32_t len = o < GB_SOBJ ? sizeof gb_so[0] : sizeof gb_ko[0];
-            if (st_save(OBJ_GB0 + o, src, len) != 0)
+            const void *src = o < GB_SOBJ ? (const void *)&gb_so[o] : (const void *)&gb_banks[o - GB_SOBJ];
+            uint32_t len = o < GB_SOBJ ? sizeof gb_so[0] : (gb_banks[o-GB_SOBJ].packed.magic==GB_K4MAGIC ? sizeof(gb_packed_bank_t) : sizeof(gb_kobj_t));
+            if (st_save(OBJ_GB0 + o, src, len) != 0) {
+                gb_retry_ms=fm1_ms+2000u;
                 ui_message("SAVE FAILED");
+                return;
+            }
+            gb_retry_ms=0;
+            if(gb_kit_pending & (1u<<o)){
+                gb_kit_pending &= (uint8_t)~(1u<<o);
+                ui_message("KIT SAVED");
+            }
             gb_dirty &= (uint8_t)~(1u << o);
             return;
         }
@@ -259,10 +355,12 @@ static gb_snd_t *gb_slot(uint32_t mach, uint32_t slot)
     mach %= GB_MACH;
     return &gb_so[mach / 2u].s[(mach & 1u) * GB_SLOTS + slot % GB_SLOTS];
 }
-static gb_kit_t *gb_kit(uint32_t k) { return &gb_ko[(k % GB_KITS) / GB_KPER].k[(k % GB_KITS) % GB_KPER]; }
+static gb_kit_t *gb_kit(uint32_t k) { return &gb_banks[(k % GB_KITS) / GB_KPER].old.k[(k % GB_KITS) % GB_KPER]; }
 
 static int gbs_used(uint32_t mach, uint32_t slot) { gb_store_init(); return gb_slot(mach, slot)->used; }
-static int gbk_used(uint32_t k) { gb_store_init(); return k < GB_KITS && (gb_kit(k)->used || trap_kit_has(k)); }
+static int gbk_used(uint32_t k) { gb_store_init(); if(k>=GB_KITS)return 0;
+    gb_bank_t *b=&gb_banks[k/GB_KPER];
+    return (b->packed.magic==GB_K4MAGIC ? b->packed.len[k%GB_KPER]!=0 : gb_kit(k)->used) || trap_kit_has(k); }
 
 static int gbs_save_sound(uint32_t slot)
 {
@@ -334,6 +432,7 @@ static void gbk_lk_unpack(const uint8_t *lk)
             kit_undo(&trk[k]);
     memset(kit, 0, sizeof kit);
     for (i = 0; i < lk[0]; i++) {
+        if(o+2u>GB_KLK)return;
         uint32_t at = lk[o], c = lk[o + 1u];
         kit_key_t *kk;
         if (c > KIT_N || o + 2u + 3u * c > GB_KLK)
@@ -354,8 +453,8 @@ static int gbk_save(uint32_t k)
     if (k >= GB_KITS)
         return 0;
     gb_store_init();
-    kt = gb_kit(k);
-    memset(kt, 0, sizeof *kt);
+    memset(&gb_snap,0,sizeof gb_snap);
+    kt=&gb_snap.kit;
     kt->used = 1;
     xf_save(1);
     for (i = 0; i < NTRK; i++)
@@ -367,9 +466,36 @@ static int gbk_save(uint32_t k)
         kt->g[i] = song.g[i];
     kt->rsv = (uint8_t)(1u + (uint32_t)song.g[G_F1WAVE] % 6u + 6u * ((uint32_t)song.g[G_F2WAVE] % 6u) +
                         36u * ((uint32_t)song.g[G_F3WAVE] % 6u));
+    gb_snap.extended=1;
+    memcpy(gb_snap.master,song.g,sizeof song.g);
+    memcpy(gb_snap.tape,tape_cfg,sizeof tape_cfg);
+    memcpy(gb_snap.dj,dj_trk,sizeof dj_trk);
+    gb_snap.comb=cb_sel;
+    memcpy(gb_snap.slices,smp_sl,sizeof smp_sl);
+    for(i=0;i<NTRK;i++){
+        for(unsigned j=0;j<P_COUNT;j++)
+            if(gb_sound_id(j))
+                gb_snap.param_delta[i][j]=(int16_t)(motion_base_value(&trk[i],j)-(kt->s[i].p[j]+64));
+        if(trk[i].eng_req==ENGI_SAMPLER && smp_n){
+            const smp_chunk_t *c=&smp_tab[smp_slot(trk[i].p[P_E5])];
+            gb_snap.sample_len[i]=c->len;
+            gb_snap.sample_rate[i]=c->rate;
+            gb_snap.sample_crc[i]=st_crc32(SMP_PTR(c->off),c->len);
+        }
+        gb_snap.mute[i]=trk[i].p[P_MUTE];
+        gb_snap.probability[i]=trk[i].p[P_APROB];
+#if TRAP_FM6_TEST
+        if(trk[i].eng_req==ENGI_FM6){
+            if(!tf6_ready[i])tf6_load(i,0);
+            unsigned slot=kt->s[i].p[P_APROB]-GB_F6_MARK;
+            uint8_t factory[156];fm6_unpack(TF6_PACKED[slot],factory);
+            for(unsigned j=0;j<155;j++)gb_snap.patch[i][j]=(uint8_t)tf6_edit[i][j]^factory[j];
+            memcpy(gb_snap.fx[i],tf6_edit[i]+155,sizeof gb_snap.fx[i]);
+        }
+#endif
+    }
     xf_save(0);
-    if (!gbk_lk_pack(kt->lk))
-        ui_message("KEY LOCKS PART SAVED");
+    if (!gbk_lk_pack(kt->lk)) {ui_message("KIT LOCKS FULL");return 0;}
     kt->lk[GB_KLK_LK] = GB_NT0;
     kt->lk[GB_KLK_LK + 1u] = GB_NT1;
     for (i = 0; i < NTRK; i++) {
@@ -377,8 +503,29 @@ static int gbk_save(uint32_t k)
         n[0] = lastc[i] > 4u ? 4u : lastc[i];
         memcpy(n + 1, lastn[i], 4);
     }
-    gb_ko[k / GB_KPER].magic = GB_K3MAGIC;
-    gb_ko[k / GB_KPER].np = (uint16_t)P_COUNT;
+    gb_bank_t *bank=&gb_banks[k/GB_KPER];
+    memset(&gb_stage,0,sizeof gb_stage);
+    gb_stage.magic=GB_K4MAGIC;
+    unsigned used=0, cap=sizeof gb_stage.bytes;
+    for(unsigned j=0;j<GB_KPER;j++){
+        unsigned n=0;
+        if(j==k%GB_KPER){
+            n=gb_encode(gb_stage.bytes+used,cap-used,&gb_snap,sizeof gb_snap);
+            if(!n){ui_message("KIT MEMORY FULL");return 0;}
+        }else if(bank->packed.magic==GB_K4MAGIC){
+            n=bank->packed.len[j];
+            unsigned pos=gb_offset(&bank->packed,j);
+            if(pos>cap || n>cap-pos || n>cap-used){ui_message("KIT MEMORY FULL");return 0;}
+            memcpy(gb_stage.bytes+used,bank->packed.bytes+pos,n);
+        }else if(bank->old.k[j].used){
+            n=gb_encode(gb_stage.bytes+used,cap-used,&bank->old.k[j],sizeof(gb_kit_t));
+            if(!n){ui_message("KIT MEMORY FULL");return 0;}
+        }
+        gb_stage.len[j]=(uint16_t)n;
+        used+=n;
+    }
+    bank->packed=gb_stage;
+    gb_kit_pending |= (uint8_t)(1u<<(GB_SOBJ+k/GB_KPER));
     gb_dirty |= (uint8_t)(1u << (GB_SOBJ + k / GB_KPER));
     return 1;
 }
@@ -389,7 +536,14 @@ static int gbk_load(uint32_t k)
     if (k >= GB_KITS)
         return 0;
     gb_store_init();
-    kt = gb_kit(k);
+    gb_bank_t *bank=&gb_banks[k/GB_KPER];
+    int extended=0;
+    if(bank->packed.magic==GB_K4MAGIC){
+        if(!bank->packed.len[k%GB_KPER]){ memset(&gb_snap,0,sizeof gb_snap); }
+        else if(!gb_decode(&bank->packed,k%GB_KPER,&gb_snap)){ui_message("KIT DATA ERROR");return 0;}
+        extended=gb_snap.extended;
+        kt=&gb_snap.kit;
+    }else kt=gb_kit(k);
     if (!kt->used && !trap_kit_has(k)) {
         ui_message("EMPTY KIT");
         return 0;
@@ -402,7 +556,25 @@ static int gbk_load(uint32_t k)
         trap_kit_load(k);
         return 1;
     }
+    uint8_t sample_slot[NTRK]={0};
+    if(extended){
+        for(i=0;i<NTRK;i++){
+            if(kt->s[i].used!=3u)continue;
+            if(!gb_snap.sample_len[i] && !smp_n)continue;
+            unsigned preferred=smp_slot(kt->s[i].p[P_E5]+64),j;
+            for(j=0;j<smp_n;j++){
+                unsigned slot=(preferred+j)%smp_n;
+                const smp_chunk_t *c=&smp_tab[slot];
+                if(c->len==gb_snap.sample_len[i] && c->rate==gb_snap.sample_rate[i] &&
+                    st_crc32(SMP_PTR(c->off),c->len)==gb_snap.sample_crc[i]){
+                    sample_slot[i]=(uint8_t)slot;break;
+                }
+            }
+            if(j==smp_n){ui_message("KIT SAMPLE MISSING");return 0;}
+        }
+    }
     xf_leave(XF_ALL);
+    for(i=0;i<NTRK;i++) if(kit_cur[i])kit_undo(&trk[i]);
     for (i = 0; i < NTRK; i++)
         if (kt->s[i].used)
             gb_snd_put(&kt->s[i], &trk[i]);
@@ -421,6 +593,38 @@ static int gbk_load(uint32_t k)
         song.g[G_F1WAVE] = (int16_t)(w % 6u);
         song.g[G_F2WAVE] = (int16_t)(w / 6u % 6u);
         song.g[G_F3WAVE] = (int16_t)(w / 36u % 6u);
+    }
+    if(extended){
+        fm1_irq_off();
+        const uint8_t mix_ids[]={G_AMP,G_PAN,G_TUNE,G_MIDI};
+        for(i=0;i<NELEM(mix_ids);i++){
+            unsigned id=mix_ids[i];song.g[id]=param_fit(&GP[id],gb_snap.master[id]);
+        }
+        for(i=0;i<TF_COUNT;i++)tape_cfg[i]=(int16_t)param_fit(&TF_D[i],gb_snap.tape[i]);
+        memcpy(dj_trk,gb_snap.dj,sizeof dj_trk);
+        cb_sel=gb_snap.comb<=NTRK?gb_snap.comb:NTRK;
+        memcpy(smp_sl,gb_snap.slices,sizeof smp_sl);
+        for(i=0;i<NTRK;i++){
+            if(smp_sl[i].n>SMP_SLN)smp_sl[i].n=0;
+            for(unsigned j=0;j<P_COUNT;j++) if(gb_sound_id(j))
+                trk[i].p[j]=(int16_t)param_fit(track_desc(&trk[i],j),kt->s[i].p[j]+64+gb_snap.param_delta[i][j]);
+            if(kt->s[i].used==3u && gb_snap.sample_len[i])
+                trk[i].p[P_E5]=sample_slot[i];
+            trk[i].p[P_MUTE]=gb_snap.mute[i]!=0;
+            trk[i].p[P_APROB]=gb_snap.probability[i];
+#if TRAP_FM6_TEST
+            if(trk[i].eng_req==ENGI_FM6){
+                unsigned slot=kt->s[i].p[P_APROB]-GB_F6_MARK;
+                if(slot<TF6_COUNT){
+                    uint8_t factory[156];fm6_unpack(TF6_PACKED[slot],factory);
+                    for(unsigned j=0;j<155;j++)tf6_edit[i][j]=gb_snap.patch[i][j]^factory[j];
+                    memcpy(tf6_edit[i]+155,gb_snap.fx[i],sizeof gb_snap.fx[i]);
+                    tf6_ready[i]=1;tf6[i].valid=0;
+                }
+            }
+#endif
+        }
+        fm1_irq_on();
     }
     gbk_lk_unpack(kt->lk);
     for (i = 0; i < NTRK; i++)

@@ -14,9 +14,8 @@ static int16_t gh_ys[240];
 static uint8_t gh_mark;
 static void gh_dot(int32_t x, int32_t y, uint16_t under)
 {
-    gh_disc(x, y, 3, GH_RED, under);
-    cv_rect(x - 1, y, 2, 1, GH_WHITE);
-    cv_rect(x, y - 1, 1, 2, GH_WHITE);
+    cv_rect(x-2,y-2,5,5,GH_RED);
+    cv_rect(x-1,y-1,3,3,GH_WHITE);
 }
 static void gh_marker(const gb_view_t *v, int32_t x0, int32_t n)
 {
@@ -137,7 +136,7 @@ static void gh_amp(const gb_view_t *v)
     cv_rrect(12, 62, 56, 108, 3, GH_DARK, GH_CARD);
     gh_t(40, 76, 9, "LEVEL", GH_BG, GH_DARK, GA_M);
     for (k = 0; k < 10; k++)
-        cv_rrect(21, 157 - 7 * k, 37, 5, 1, k >= lit ? GH_LBL : k >= 8 ? GH_HEX(0xdc7179) : GH_HEX(0xca4551), GH_DARK);
+        cv_rrect(21, 157 - 7 * k, 37, 5, 1, k >= lit ? GH_LBL : k >= 8 ? GH_HEX(0xde755a) : GH_HEX(0xce493a), GH_DARK);
     gh_disc(116, 103, 24, GH_LBL, GH_CARD);
     gh_disc(116, 103, 19, GH_DARK, GH_LBL);
     {
@@ -296,21 +295,21 @@ static void gh_sequencer(const gb_view_t *v)
     for (r = 0; r < NTRK; r++) {
         int32_t y = 37 + 21 * (int32_t)r;
         char n[3] = {'T', (char)('1' + r), 0};
-        gh_t(7, y + 12, 9, n, GH_WHITE, GH_DARK, GA_S);
+        px_string(7,y+12,8,n,GH_WHITE,GA_S,18);
         for (i = 0; i < 16u; i++) {
             int32_t x = 30 + (int32_t)(i * 127u / 10u), hit = (v->ov_hit[r] >> i) & 1u, in = i < v->ov_len[r];
             uint16_t c = hit ? GH_TRK(r) : GH_LBL;
             if (!in)
-                c = GH_HEX(0x2c2c2c);
+                c = GH_HEX(0x313d31);
             if (!(i & 3u))
                 gh_sbox(x, y, 10, 17, 1, c, GH_P62, GH_DARK);
             else
-                cv_rrect(x, y, 10, 17, 1, c, GH_DARK);
+                cv_rrect(x, y, 10, 17, 1, c, GH_DARK); if(hit && in)cv_rect(x+2,y+2,5,2,GH_WHITE);
         }
     }
     if (v->ov_pos[v->sel % NTRK]) {
         int32_t x = 30 + (int32_t)((v->ov_pos[v->sel % NTRK] - 1u) * 127u / 10u) + 5;
-        cv_rect(x, 34, 1, 133, GH_WHITE);
+        cv_rect(x, 34, 2, 133, GH_WHITE);
     }
 }
 
@@ -684,8 +683,14 @@ static void gh_lfo(const gb_view_t *v, const char *head, uint32_t kind)
     gh_module(head);
     gh_disp(62, 48);
     if (kind == 0u) {
-        for (i = 0; i < 200; i++)
-            gh_ys[i] = (int16_t)(86 - tl_sin((uint32_t)(i * (4 + gh_r(v, 0) * 12 / 1000))) * 18 / 256);
+        static int16_t wave[200];
+        static int last_rate=-1;
+        int rate=4+gh_r(v,0)*12/1000;
+        if(rate!=last_rate){
+            for(i=0;i<200;i++) wave[i]=(int16_t)(86-tl_sin((uint32_t)(i*rate))*18/256);
+            last_rate=rate;
+        }
+        memcpy(gh_ys,wave,sizeof wave);
         gh_curve(20, 200, gh_ys, GH_RED, 2);
         gh_t(18, 74, 8, v->val[1], GH_BG, GH_DARK, GA_S);
     } else if (!TRAP_FM6_TEST && kind == 1u) {

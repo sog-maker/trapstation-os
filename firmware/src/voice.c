@@ -761,6 +761,12 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
         e->render(t, v, T_SPREAD(t) > v->side ? SPREAD_BUF(t) : out, n, &m);
         nr++;
     }
+#if TRAP_FM6_TEST
+    if (T_SPREAD(t) && e == &ENG_TRAP_FM6) {
+        tf6_filter(t,SPREAD_BUF(t),n,&tf6[ti].side_low,&tf6[ti].side_post);
+        tf6_post(t,out,n);
+    }
+#endif
     if (T_SPREAD(t))
         SPREAD_SUM(out, t);
     if (fade) {
@@ -768,6 +774,10 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
             t->p[P_E0 + i] = pe_new[i];
         t->xf--;
     }
-    if (e->post) e->post(t, out, n);
+    if (e->post
+#if TRAP_FM6_TEST
+        && !(T_SPREAD(t) && e == &ENG_TRAP_FM6)
+#endif
+    ) e->post(t, out, n);
     return nr;
 }

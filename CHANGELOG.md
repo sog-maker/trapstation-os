@@ -1,5 +1,9 @@
 # Changelog
 
+## TRAPSTATION OS 1.1.0.3 – test build 1.1.0.2-dsp1
+
+- Firmware package `felucca-1.1.0.2-dsp1.fwsc` (identity FM-1_511) from the DSP state of the 1.1.0.2 line. Builds byte for byte with `./build.sh --release 1.1.0.2-dsp1`; SHA-256 in SHA256SUMS of the release.
+
 ## TRAPSTATION OS 1.1.0.2 (2026-11-16) – kits with FM6 tracks
 
 ### Fixed

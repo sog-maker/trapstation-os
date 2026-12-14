@@ -863,7 +863,7 @@ static void gbsv_keys(uint32_t pressed)
             }
         } else if (key_black(k) && p < 11u) {
             if (gbsv == 1u ? gbk_save(p) : gbk_load(p)) {
-                gbsv_done("KIT ", p, gbsv == 1u ? (transport_busy() ? "SAVED AT STOP" : "SAVED") : "LOADED");
+                gbsv_done("KIT ", p, gbsv == 1u ? "SAVE PENDING" : "LOADED");
             }
         } else {
             continue;

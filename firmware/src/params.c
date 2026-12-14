@@ -666,9 +666,14 @@ static int16_t seq_bar, bar_dup;
 static uint8_t tf6_ui_op, tf6_ui_pitch;
 static int16_t tf6_curves[NTRK][6];
 static void tf6_ui_commit(int16_t *vp) {
+    for (uint32_t t = 0; t < NTRK; t++)
+        if ((uintptr_t)vp >= (uintptr_t)tf6_edit[t] && (uintptr_t)vp < (uintptr_t)(tf6_edit[t]+155)) {
+            tf6[t].dirty = 1;
+            return;
+        }
     for(uint32_t t=0;t<NTRK;t++) for(uint32_t o=0;o<6;o++)
         if(vp==&tf6_curves[t][o]) {
-            tf6_edit[t][o*21+11]=*vp/4;tf6_edit[t][o*21+12]=*vp%4;return;
+            tf6_edit[t][o*21+11]=*vp/4;tf6_edit[t][o*21+12]=*vp%4;tf6[t].dirty=1;return;
         }
 }
 #endif

@@ -17,6 +17,7 @@ struct felucca_dbg {
 } felucca_dbg __attribute__((section(".noinit")));
 static volatile uint32_t audio_halves, audio_max_us;
 static volatile uint32_t t5_nested_ticks;
+static volatile uint32_t audio_wall_max_us;
 static uint32_t audio_cpu_rem;
 
 static void audio_block(int32_t *out, uint32_t n)
@@ -92,6 +93,9 @@ void fm1_alnk0_irq(void)
     p = fm1_audio_pending();
     t0 = fm1_ticks();
     t5_nested_ticks = 0;
+#ifdef C1_AUDIO_DEADLINE
+    C1_AUDIO_DEADLINE(t0 + SHED_TICKS);
+#endif
     fm1_audio_ack_aux(p);
     if (p & FM1_AUDIO_HALF) {
         uint32_t half = fm1_audio_free_half(), b, us;
@@ -111,7 +115,10 @@ void fm1_alnk0_irq(void)
         }
         fm1_audio_ack_half();
         audio_halves++;
-        us = shed_check(fm1_ticks() - t0);
+        uint32_t elapsed = fm1_ticks() - t0;
+        uint32_t wall_us = elapsed / FM1_TICKS_PER_US;
+        if (wall_us > audio_wall_max_us) audio_wall_max_us = wall_us;
+        us = shed_check(elapsed);
         if (us > audio_max_us)
             audio_max_us = us;
         {

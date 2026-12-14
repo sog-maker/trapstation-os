@@ -3,20 +3,20 @@
 
 #include "ui_fonts_gh.h"
 #define GH_HEX(h) GB_RGB(((h) >> 16) & 255, ((h) >> 8) & 255, (h) & 255)
-#define GH_BG GH_HEX(0xc9c9c9)
-#define GH_DARK GH_HEX(0x242424)
-#define GH_RED GH_HEX(0xc62d39)
-#define GH_WHITE GH_HEX(0xf2f2f2)
-#define GH_INK GH_HEX(0x171717)
-#define GH_GREY GH_HEX(0x929292)
-#define GH_CARD GH_HEX(0xe2e2e2)
-#define GH_LBL GH_HEX(0x414141)
-#define GH_P30 GH_HEX(0x303030)
-#define GH_P62 GH_HEX(0x626262)
-#define GH_PINK GH_HEX(0xf2a5ab)
-#define GH_G1 GH_HEX(0x2c2c2c)
-#define GH_G2 GH_HEX(0x353535)
-static const uint32_t GH_TRK_HEX[NTRK] = {0x621a28, 0x872235, 0xac2940, 0xca4551, 0xdc7179, 0xed9ca1};
+#define GH_BG GH_HEX(0xd6d7c5)
+#define GH_DARK GH_HEX(0x212d29)
+#define GH_RED GH_HEX(0xbd3529)
+#define GH_WHITE GH_HEX(0xfff7de)
+#define GH_INK GH_HEX(0x101819)
+#define GH_GREY GH_HEX(0x84927b)
+#define GH_CARD GH_HEX(0xefe7ce)
+#define GH_LBL GH_HEX(0x4a5142)
+#define GH_P30 GH_HEX(0x313d31)
+#define GH_P62 GH_HEX(0x636d5a)
+#define GH_PINK GH_HEX(0xefaa8c)
+#define GH_G1 GH_HEX(0x313d31)
+#define GH_G2 GH_HEX(0x313d31)
+static const uint32_t GH_TRK_HEX[NTRK] = {0x732429, 0x942d29, 0xad3931, 0xce493a, 0xde755a, 0xf7aa8c};
 #define GH_TRK(k) GH_HEX(GH_TRK_HEX[(k) % NTRK])
 #define GX(x) (4 + (int32_t)((x) * 10545 + 5000) / 10000)
 #define GY(y) (34 + (int32_t)((y) * 125 + 50) / 100)
@@ -24,15 +24,57 @@ static const uint32_t GH_TRK_HEX[NTRK] = {0x621a28, 0x872235, 0xac2940, 0xca4551
 #define GYT(y) (34 + (int32_t)((y) * 125 + 500) / 1000)
 enum { GA_S, GA_M, GA_E };
 
+
+#include "review_font.h"
+static int px_string(int x,int base,int h,const char *s,uint16_t fg,int anc,int limit){
+    int width=0;
+    for(const unsigned char *p=(const unsigned char*)s;*p;p++)width+=letters[*p].w;
+    int nominal=(width*h+7)/8;
+    int span=nominal<limit?nominal:limit;
+    if(span<1 || width<1)return x;
+    if(anc==GA_M)x-=span/2; else if(anc==GA_E)x-=span;
+    int pos=0;
+    for(const unsigned char *p=(const unsigned char*)s;*p;p++){
+        for(int yy=0;yy<h;yy++){
+            int row=(yy*8/h)+1,mask=letters[*p].rows[row];
+            for(int j=0;j<letters[*p].w;j++)if(mask&(1<<j)){
+                int a=(pos+j)*span/width,b=(pos+j+1)*span/width;
+                if(b>a)cv_rect(x+a,base-h+1+yy,b-a,1,fg);
+            }
+        }
+        pos+=letters[*p].w;
+    }
+    return x+span;
+}
+
 static const aafont_t *gh_f(uint32_t sz)
 {
     return sz == 23u ? &AF_GC : sz <= 8u ? &AF_GS : sz == 9u ? &AF_GM : sz <= 11u ? &AF_GT : sz == 12u ? &AF_GV : sz == 13u ? &AF_GB :
            sz <= 19u ? &AF_GH : &AF_GX;
 }
 
+
+static const uint8_t mini_table[128][6]={[65]={3,2,5,7,5,5},[66]={3,6,5,6,5,6},[67]={3,3,4,4,4,3},[68]={3,6,5,5,5,6},[69]={3,7,4,6,4,7},[70]={3,7,4,6,4,4},[71]={3,3,4,5,5,3},[72]={3,5,5,7,5,5},[73]={3,7,2,2,2,7},[74]={3,1,1,1,5,2},[75]={3,5,5,6,5,5},[76]={3,4,4,4,4,7},[77]={5,17,27,21,17,17},[78]={4,9,13,11,9,9},[79]={3,2,5,5,5,2},[80]={3,6,5,6,4,4},[81]={4,6,9,9,11,7},[82]={3,6,5,6,5,5},[83]={3,3,4,2,1,6},[84]={3,7,2,2,2,2},[85]={3,5,5,5,5,7},[86]={3,5,5,5,5,2},[87]={5,17,17,21,27,17},[88]={3,5,5,2,5,5},[89]={3,5,5,2,2,2},[90]={3,7,1,2,4,7},[48]={3,7,5,5,5,7},[49]={3,2,6,2,2,7},[50]={3,6,1,2,4,7},[51]={3,6,1,2,1,6},[52]={3,5,5,7,1,1},[53]={3,7,4,6,1,6},[54]={3,3,4,6,5,2},[55]={3,7,1,2,2,2},[56]={3,2,5,2,5,2},[57]={3,2,5,3,1,6},[32]={3,0,0,0,0,0},[45]={3,0,0,7,0,0},[47]={3,1,1,2,4,4},[46]={3,0,0,0,0,2},[58]={3,0,2,0,2,0},[43]={3,0,2,7,2,0},[37]={3,5,1,2,4,5},[63]={3,6,1,2,0,2},[62]={3,4,2,1,2,4},[60]={3,1,2,4,2,1},[38]={3,2,5,2,5,3},[35]={3,5,7,5,7,5}};
+static int mini_text(int x,int base,const char*s,uint16_t fg,int anc,int limit){
+    int w=0;
+    for(const unsigned char*p=(const unsigned char*)s;*p;p++){
+        if(*p>=128 || !mini_table[*p][0])return -1;
+        w+=mini_table[*p][0]+1;
+    }
+    if(!w || w-1>limit)return -1;
+    if(anc==GA_M)x-=(w-1)/2;else if(anc==GA_E)x-=w-1;
+    for(;*s;s++){
+        const uint8_t*g=mini_table[(unsigned char)*s];
+        for(int y=0;y<5;y++)for(int j=0;j<g[0];j++)if(g[y+1]&(1<<(g[0]-1-j)))cv_rect(x+j,base-4+y,1,1,fg);
+        x+=g[0]+1;
+    }
+    return x;
+}
+
 static int32_t gh_t(int32_t x, int32_t base, uint32_t sz, const char *s, uint16_t fg, uint16_t bg, uint32_t anc)
 {
     const aafont_t *f = gh_f(sz);
+    if(sz<=9 && fg!=bg){ int end=mini_text(x,base,s,fg,anc,text_w(f,s)+2);if(end>=0)return end; }
     int32_t w = anc == GA_S ? 0 : text_w(f, s);
     x -= anc == GA_M ? w / 2 : anc == GA_E ? w : 0;
     return cv_text_on(x, base - f->asc, f, s, fg, bg);
@@ -41,6 +83,7 @@ static int32_t gh_t(int32_t x, int32_t base, uint32_t sz, const char *s, uint16_
 static void gh_tc(int32_t x, int32_t base, uint32_t sz, const char *s, uint16_t fg, uint16_t bg, int32_t maxw)
 {
     const aafont_t *f = gh_f(sz);
+    if(sz<=9 && fg!=bg && mini_text(x,base,s,fg,GA_S,maxw)>=0)return;
     cv_free_text(x, base - f->asc, f, s, fg, bg, maxw);
 }
 
@@ -167,11 +210,11 @@ static void gh_knob(int32_t cx, int32_t cy, int32_t r, int32_t ratio, int dots, 
             gh_pt(cx, cy, r + 4, a, &px, &py);
             cv_rect(px - 1, py - 1, 2, 2, a <= deg ? GH_RED : GH_GREY);
         }
-    gh_disc(cx, cy, r, GH_GREY, under);
-    gh_disc(cx, cy, r - 2, GH_LBL, GH_GREY);
-    gh_disc(cx, cy, r - 5, GH_DARK, GH_LBL);
-    gh_pt(cx, cy, r - 5, deg, &px, &py);
-    gh_aaline(cx, cy, px, py, 2, GH_WHITE, GH_DARK);
+    gh_disc(cx,cy,r,GH_INK,under);
+    gh_disc(cx,cy,r-1,GH_WHITE,GH_INK);
+    gh_pt(cx,cy,r-2,deg,&px,&py);
+    cv_line_t(cx,cy,px,py,GH_INK,2);
+
 }
 
 static void gh_grid(int32_t x, int32_t y, int32_t w, int32_t h, int32_t nx, int32_t ny)
@@ -221,25 +264,31 @@ static void gh_status(const gb_view_t *v, const char *left)
         str_cpy(b + 2, " / ", sizeof b - 2u);
         str_cpy(b + 5, gh_pill(v->tm[v->sel % NTRK]), sizeof b - 5u);
     }
-    gh_t(5, 12, 9, b, GH_WHITE, GH_DARK, GA_S);
+    px_string(5,12,8,b,GH_WHITE,GA_S,190); cv_rect(0,15,240,2,GH_RED);
     n[0] = '\x86';
     n[1] = ' ';
     fmt_int(n + 2, v->bpm);
-    gh_t(235, 12, 9, n, GH_WHITE, GH_DARK, GA_E);
+    px_string(235,12,8,n,GH_WHITE,GA_E,43);
 }
 static void gh_title(const gb_view_t *v, const char *title, uint32_t grp)
 {
     static const char *const PILL[3] = {"DAW", "MIDI", "SYN"};
-    gh_tc(4, 29, 10, title ? title : v->title, GH_INK, GH_BG, 196);
+    px_string(4,31,12,title ? title : v->title,GH_INK,GA_S, (str_eq(v->title,"PIANO ROLL")||str_eq(v->title,"QUICK FILL"))?153:193);
     cv_rrect(205, 20, 31, 12, 2, GH_RED, GH_BG);
     gh_t(220, 29, 8, PILL[grp % 3u], GH_WHITE, GH_RED, GA_M);
 }
 
 static void gh_card(int32_t x, const char *lab, const char *val)
 {
-    cv_rrect(x, 183, 55, 32, 2, GH_CARD, GH_BG);
-    gh_tc(x + 4, 193, 8, lab && lab[0] ? lab : "\x97", GH_LBL, GH_CARD, 48);
-    gh_tc(x + 4, 209, 12, val && val[0] ? val : "\x97", GH_INK, GH_CARD, 48);
+    cv_rect(x,183,55,33,GH_CARD);
+    cv_rect(x,183,55,2,GH_LBL);
+    gh_tc(x+3,194,9,lab && lab[0] ? lab : "\x97",GH_LBL,GH_CARD,49);
+    const char *value=val && val[0] ? val : "\x97";
+    int height=13;
+    if(str_len(value)>5)height=10;
+    if(str_len(value)>8)gh_tc(x+3,211,12,value,GH_INK,GH_CARD,50);
+    else px_string(x+3,211,height,value,GH_INK,GA_S,49);
+
 }
 static void gh_cards(const gb_view_t *v)
 {

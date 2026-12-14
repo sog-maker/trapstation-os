@@ -130,6 +130,7 @@ static inline int fm1_cpu1_run(void (*fn)(uint32_t), uint32_t arg)
     return 1;
 }
 
+static uint32_t fm1_audio_deadline;
 static inline int fm1_cpu1_wait(void)
 {
     uint32_t t0 = FM1_C1_T4;
@@ -145,7 +146,7 @@ static inline int fm1_cpu1_wait(void)
                 fm1_c1_wait_max = FM1_C1_T4 - t0;
             return 0;
         }
-        if (FM1_C1_T4 - t0 > 24000u * 4u) {
+        if ((int32_t)(FM1_C1_T4 - fm1_audio_deadline) >= 0) {
 
             fm1_cpu1_hold();
             fm1_c1_gave_up = 2;

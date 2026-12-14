@@ -1023,11 +1023,16 @@ static uint32_t ux_draw_ms, ux_anim_skipped;
 #endif
 static void gb_draw(void)
 {
-    uint32_t i, s, mono, light, nstrip;
+    uint32_t i, s, mono, light, strips = 15u;
+    int left=0, right=240;
     uint16_t c;
     typeof(ux) sd_saved;
     const uint8_t *a, *b;
     gb_fill(&gb_v);
+    const page_t *page=cur_page();
+    int seq=str_eq(page->title,"SEQUENCER"), echo=page->scope==SC_GLOBAL && str_eq(page->title,"DELAY");
+    if (seq || echo) gb_v.brd=0;
+
     c = gb_v.fx ? GB_RGB(120, 128, 140) : gb_col[gb_v.sel % NTRK];
     a = (const uint8_t *)&gb_v;
     b = (const uint8_t *)&gb_last;
@@ -1047,15 +1052,24 @@ static void gb_draw(void)
     ux_draw_ms=fm1_ms;
 #endif
 
-    {
-        gb_view_t t = gb_v;
-        t.hit = gb_last.hit;
-        t.thit = gb_last.thit;
-
-        if (t.rec && gb_last.rec)
-            t.rec = gb_last.rec;
-        nstrip = !ui.force && gb_have && !memcmp(&t, &gb_last, sizeof t) ? 1u : 240u / GB_STRIP;
+    if (!ui.force && gb_have) {
+        gb_view_t t=gb_v;
+        t.thit=gb_last.thit;
+        if (!memcmp(&t,&gb_last,sizeof t)) strips=8u;
+        else if (echo && t.echo_ph!=gb_last.echo_ph && t.thit==gb_v.thit) {
+            t.echo_ph=gb_last.echo_ph;
+            if (!memcmp(&t,&gb_last,sizeof t)) {strips=6u;left=18;right=155;}
+        } else if (seq && t.thit==gb_v.thit) {
+            unsigned prev=gb_last.ov_pos[t.sel%NTRK],now=t.ov_pos[t.sel%NTRK];
+            memcpy(t.ov_pos,gb_last.ov_pos,sizeof t.ov_pos);
+            t.sig_step=gb_last.sig_step;
+            if (prev && now && !memcmp(&t,&gb_last,sizeof t)) {
+                int x0=35+(prev-1)*127/10,x1=35+(now-1)*127/10;
+                left=x0<x1?x0:x1;right=(x0>x1?x0:x1)+2;strips=7u;
+            }
+        }
     }
+    ws_echo_only = (echo && strips == 6u);
     gb_last = gb_v;
     gb_have = 1;
     sd_saved = ux;
@@ -1068,8 +1082,10 @@ static void gb_draw(void)
         ux.gen++;
     }
     gb_hc = c;
-    for (s = 0; s < nstrip; s++) {
-        cv_begin(240, GB_STRIP, GB_K);
+    for (s = 0; s < 240u / GB_STRIP; s++) {
+        if (!(strips & (1u<<s))) continue;
+        cv_setup(240,GB_STRIP);
+        cv_bg=GB_K;
         cv_oy = -(int32_t)(s * GB_STRIP);
         gb_scene(&gb_v, GB_K);
         if (gb_v.tmod == 2u)
@@ -1083,8 +1099,15 @@ static void gb_draw(void)
 
         cv_oy = 0;
 
-        cv_blit(0, s * GB_STRIP);
+        if (right-left==240) cv_blit(0,s*GB_STRIP);
+        else {
+            uint32_t width=right-left;
+            for(uint32_t y=0;y<GB_STRIP;y++)
+                for(uint32_t x=0;x<width;x++) cv_px[y*width+x]=cv_px[y*240+left+x];
+            lcd_blit(left,s*GB_STRIP,width,GB_STRIP,cv_px);
+        }
     }
+    ws_echo_only = 0;
     (void)gb_overlay;
     if (mono || light) {
         ux.mono = (typeof(ux.mono))mono;

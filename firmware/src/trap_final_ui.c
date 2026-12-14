@@ -30,7 +30,7 @@ static uint32_t ws_byte(uint32_t *at)
     if(block!=ws_cached){if(!ws_unpack(block))return 0;ws_cached=block;}
     return ws_cache[p%WS_BLOCK_SIZE];
 }
-static uint16_t ws_word(uint32_t *at){uint32_t a=ws_byte(at);return (uint16_t)(a|(ws_byte(at)<<8));}
+static uint16_t ws_word(uint32_t *at){uint32_t a=ws_byte(at);if(a<255u)return WS_PALETTE[a];a=ws_byte(at);return (uint16_t)(a|(ws_byte(at)<<8));}
 static uint32_t ws_rowid(const final_img_t *im,uint32_t y)
 {
     const uint16_t *p=im->rows;
@@ -56,6 +56,26 @@ static void ws_image(uint32_t id,int32_t x0,int32_t y0)
         }
     }
 }
+#if TRAP_UX_TEST
+static void ws_boot_logo(uint32_t phase)
+{
+    int32_t a=-cv_oy,z=a+(int32_t)cv_h;
+    if(a<42)a=42;if(z>126)z=126;
+    ws_image(WS_BOOT_LOGO,78,42);
+    for(int32_t y=a;y<z;y++)for(int32_t x=78;x<162;x++) {
+        uint32_t at=(uint32_t)(y+cv_oy)*cv_w+(uint32_t)x;
+        uint16_t c=swap16(cv_px[at]);
+        if(c==GH_HEX(0x171717))continue;
+        if(phase>=3u&&phase<=9u) {
+            int32_t d=(x-78)*4+y-42-((int32_t)(phase-3u)*80-24);
+            if(d<0)d=-d;
+            if(d<32)c=gh_mixc(c,GH_HEX(0xffc24a),(uint32_t)(32-d)*4u);
+        }
+        if(phase<3u)c=gh_mixc(GH_INK,c,(phase+1u)*64u);
+        cv_px[at]=swap16(c);
+    }
+}
+#endif
 static uint16_t ws_pixel(uint32_t id,uint32_t x,uint32_t y)
 {
     const final_img_t *im=&WS_IMAGES[id];uint32_t at=WS_OFFSET[ws_rowid(im,y)],xx=0;
@@ -71,20 +91,27 @@ static void ws_dial(uint32_t id,int32_t cx,int32_t cy,int32_t ratio,int32_t base
 {
     int32_t r=(WS_IMAGES[id].w-1u)/2u,ang=-140+clamp(ratio,0,1000)*280/1000-base;
     uint32_t ph=(uint32_t)((ang+720)*1024/360);int32_t sn=tl_sin(ph),cs=tl_sin(ph+256u);
+    static uint16_t dial[15*15];
+    static int loaded;
+    if(id==WS_DIAL && !loaded){
+        for(int dy=0;dy<15;dy++)for(int dx=0;dx<15;dx++) dial[dy*15+dx]=ws_pixel(id,dx,dy);
+        loaded=1;
+    }
     for(int32_t y=-r;y<=r;y++) {
         if((uint32_t)(cy+y+cv_oy)>=cv_h)continue;
         for(int32_t x=-r;x<=r;x++)if(x*x+y*y<=r*r){
             int32_t sx=(x*cs+y*sn)/256+r,sy=(-x*sn+y*cs)/256+r;
             sx=clamp(sx,0,2*r);sy=clamp(sy,0,2*r);
-            cv_px[(cy+y+cv_oy)*cv_w+cx+x]=ws_pixel(id,(uint32_t)sx,(uint32_t)sy);
+            cv_px[(cy+y+cv_oy)*cv_w+cx+x]=id==WS_DIAL?dial[sy*15+sx]:ws_pixel(id,(uint32_t)sx,(uint32_t)sy);
         }
     }
 }
+static uint8_t ws_echo_only;
 static void ws_effect(const gb_view_t *v,int reverb)
 {
     gh_status(v,"FX / MASTER");
     ws_image(reverb?WS_REVERB:WS_DELAY,0,34);
-    for(uint32_t k=0;k<3;k++)ws_dial(WS_DIAL,204,80+(int32_t)k*34,v->ratio[k],18);
+    if (!ws_echo_only) for(uint32_t k=0;k<3;k++)ws_dial(WS_DIAL,204,80+(int32_t)k*34,v->ratio[k],18);
     if(!v->play)return;
     if(reverb) {
         static const int16_t xx[5]={25,133,58,147,25},yy[5]={113,81,139,121,113};
@@ -101,9 +128,9 @@ static void ws_effect(const gb_view_t *v,int reverb)
 static void ws_clock(const gb_view_t *v)
 {
     char b[24];ws_image(WS_CLOCK,0,34);
-    gh_t(23,77,7,str_eq(v->val[2],"INT")?"CLOCK BUS / INTERNAL":str_eq(v->val[2],"USB")?"CLOCK BUS / USB":"CLOCK BUS / TRS",GH_GREY,GH_HEX(0x1b1b1b),GA_S);
+    gh_t(23,77,7,str_eq(v->val[2],"INT")?"CLOCK BUS / INTERNAL":str_eq(v->val[2],"USB")?"CLOCK BUS / USB":"CLOCK BUS / TRS",GH_GREY,GH_HEX(0x101819),GA_S);
     fmt_int(b,v->bpm);
-    gh_t(25,98,23,b,GH_WHITE,GH_HEX(0x1b1b1b),GA_S);
+    gh_t(25,98,23,b,GH_WHITE,GH_HEX(0x101819),GA_S);
     ws_dial(WS_CLOCK_DIAL,203,84,v->ratio[0],13);
     for(uint32_t k=0;k<16u;k++) {
         uint32_t tall=!(k&3u),on=v->play&&v->clk_step==k;

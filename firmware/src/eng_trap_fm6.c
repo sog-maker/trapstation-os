@@ -34,7 +34,8 @@ static uint8_t tf6_ready[NTRK];
 static struct {
     uint8_t p[156], valid;
     fm6_lfo_t lfo;
-    int32_t lv, ld, low, post;
+    int32_t lv, ld, low, post, side_low, side_post;
+    uint8_t dirty;
 } tf6[NTRK];
 
 static void tf6_load(uint32_t tr, uint32_t slot)
@@ -47,7 +48,7 @@ static void tf6_load(uint32_t tr, uint32_t slot)
     for (i=0;i<3u;i++) tf6_edit[tr][155+i]=TF6_FX[slot][i];
     tf6_ready[tr]=1;
     tf6[tr].valid=0;
-    tf6[tr].low=tf6[tr].post=0;
+    tf6[tr].low=tf6[tr].post=tf6[tr].side_low=tf6[tr].side_post=0;
 }
 
 static uint32_t tf6_slot_of(uint32_t tr)
@@ -55,7 +56,7 @@ static uint32_t tf6_slot_of(uint32_t tr)
     uint32_t s, i;
     tr %= NTRK;
     for (s=0;s<TF6_COUNT;s++) {
-        for (i=145u;i<155u && tf6_edit[tr][i]==TF6_PATCH[s][i];i++) ;
+        for (i=145u;i<155u && tf6_edit[tr][i]==TF6_PACKED[s][118u+i-145u];i++) ;
         if (i==155u) return s;
     }
     return TF6_COUNT;
@@ -66,6 +67,8 @@ static void tf6_sync(track_t *t)
     uint32_t tr=(uint32_t)(t-trk), i, j;
     uint8_t p[156];
     if (!tf6_ready[tr]) tf6_load(tr,0);
+    if (tf6[tr].valid && !tf6[tr].dirty) return;
+    tf6[tr].dirty = 0;
     for(i=0;i<155u;i++) p[i]=(uint8_t)clamp(tf6_edit[tr][i],0,fm6_max(i));
     fm6_sanitize(p);
     if(tf6[tr].valid && !memcmp(p,tf6[tr].p,155)) return;
@@ -134,7 +137,7 @@ static void tf6_render(track_t *t,voice_t *v,int32_t *out,uint32_t len,const vmo
         out[i]+=(int32_t)(((int64_t)x*a)/(167772160LL));
     }
 }
-static void tf6_post(track_t *t,int32_t *out,uint32_t len)
+static void tf6_filter(track_t *t,int32_t *out,uint32_t len,int32_t *low,int32_t *post)
 {
     uint32_t tr=(uint32_t)(t-trk),i;
     int32_t drive=clamp(tf6_edit[tr][155],0,100);
@@ -144,14 +147,19 @@ static void tf6_post(track_t *t,int32_t *out,uint32_t len)
     int32_t w=(hz*6434)>>10, a=((w<<14)/(44100+w))*2;
     for(i=0;i<len;i++) {
         int32_t x,sat,y;
-        tf6[tr].low+=(int32_t)(((int64_t)(out[i]-tf6[tr].low)*a)>>15);
-        x=(int32_t)(((int64_t)tf6[tr].low*(100+drive*18))/100);
+        (*low)+=(int32_t)(((int64_t)(out[i]-(*low))*a)>>15);
+        x=(int32_t)(((int64_t)(*low)*(100+drive*18))/100);
         sat=32768-1073741824/(32768+(x<0?-x:x));
         if(x<0) sat=-sat;
-        y=(int32_t)(((int64_t)tf6[tr].low*(100-drive)+(int64_t)sat*drive)/100);
-        tf6[tr].post+=(int32_t)(((int64_t)(y-tf6[tr].post)*a)>>15);
-        out[i]=tf6[tr].post*level/100;
+        y=(int32_t)(((int64_t)(*low)*(100-drive)+(int64_t)sat*drive)/100);
+        (*post)+=(int32_t)(((int64_t)(y-(*post))*a)>>15);
+        out[i]=(*post)*level/100;
     }
+}
+static void tf6_post(track_t *t,int32_t *out,uint32_t len)
+{
+    uint32_t tr = (uint32_t)(t-trk);
+    tf6_filter(t,out,len,&tf6[tr].low,&tf6[tr].post);
 }
 static const preset_t TF6_PRESETS[]={{"MEMPHIS BELL",{0},{0,0,127,0},0,0}};
 static const engine_t ENG_TRAP_FM6={

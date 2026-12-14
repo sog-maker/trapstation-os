@@ -383,12 +383,16 @@ static void draw_splash(void)
 }
 static int splash_step(uint32_t t)
 {
-    uint32_t phase=TRAP_UX_TEST ? (t>=300u?2u:t>=150u?1u:0u) : (t>=1600u?20u:t/80u);
+    uint32_t phase=TRAP_UX_TEST ? (t>=330u?11u:t/30u) : (t>=1600u?20u:t/80u);
+    uint32_t image=TRAP_UX_TEST ? (t>=300u?2u:t>=150u?1u:0u) : phase;
     if(spl_phase==255u || phase>spl_phase) {
         for(uint32_t y=0;y<240u;y+=GB_STRIP) {
             cv_begin(240,GB_STRIP,0);cv_oy=-(int32_t)y;
 
-            for(uint32_t f=0;f<=phase;f++)ws_image(WS_BOOT_00+f,0,0);
+            for(uint32_t f=0;f<=image;f++)ws_image(WS_BOOT_00+f,0,0);
+#if TRAP_UX_TEST
+            ws_boot_logo(phase);
+#endif
             cv_oy=0;cv_blit(0,y);lcd_sync();
         }
         spl_phase=(uint8_t)phase;

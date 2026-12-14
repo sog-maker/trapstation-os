@@ -29,7 +29,7 @@ static void gh_fm6(const gb_view_t *v) {
         for(uint32_t k=0;k<6;k++) {uint32_t d=depth[k];x[k]=12+(++seen[d])*216/(counts[d]+1);y[k]=69+(max-d)*76/(max?max:1);}
         for(uint32_t k=0;k<6;k++) {
             for(uint32_t j=0;j<k;j++)if(edge[k]&(1u<<j)) {
-                cv_line(x[j],y[j],x[k],y[k],GH_RED);gh_edge_dot(v,x[j],y[j],x[k],y[k]);
+                cv_line_t(x[j],y[j],x[k],y[k],GH_RED,2);gh_edge_dot(v,x[j],y[j],x[k],y[k]);
             }
             if(!(alg[k]&3u))cv_line(x[k],y[k]+6,x[k],156,GH_GREY);
         }
@@ -67,7 +67,7 @@ static void gh_fm6(const gb_view_t *v) {
             else if(id==205u) wave=(wave+tl_sin(phase*7u)/2)*64/(64+x);
             else if(id==155u) wave=clamp(wave*(100+p[155])/100,-256,256);
             int32_t y=108-wave*32/256;
-            if(x)cv_line(18+x-1,last,18+x,y,GH_RED);
+            if(x)cv_line_t(18+x-1,last,18+x,y,GH_RED,2);
             gh_ys[x]=y;last=y;
         }
         gh_marker(v,18,202);

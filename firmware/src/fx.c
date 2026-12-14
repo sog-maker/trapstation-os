@@ -553,7 +553,12 @@ static __attribute__((noinline)) void mix_spread(track_t *t, int32_t *b, uint32_
  * when built, nothing when retired. An estimate: it only steers the split, the sound does not depend on it */
 #if FELUCCA_CPU2
 static uint16_t part_cost[NTRK];
-static const uint16_t ENG_VCOST[NENGINES] = {181, 181, 181, 181, 181};
+static const uint16_t ENG_VCOST[] = {181, 181, 181, 181, 181
+#if TRAP_FM6_TEST
+    , 260
+#endif
+};
+_Static_assert(NELEM(ENG_VCOST) == NENGINES, "cost required for every engine");
 #endif
 
 static int32_t mix_was[NTRK][5];
@@ -635,8 +640,6 @@ static void mix_part(track_t *t, uint32_t n SM_DECL)
     if (T_SPREAD(t))
         mix_spread(t, b, n SM_ARG(sm));
     else {
-    }
-    if (!T_SPREAD(t)) {
 
         int32_t lvl = t->p[P_MUTE] ? 0 : LEVEL_Q12[t->p[P_LEVEL] & 127], pan = t->p[P_PAN];
         int32_t gl = 4096 - (pan > 0 ? pan * 64 : 0), gr = 4096 + (pan < 0 ? pan * 64 : 0);
@@ -748,6 +751,7 @@ static uint32_t mix_split(void)
         c[i] = now > part_cost[i] ? now : part_cost[i];
         all += c[i];
     }
+    if (!all) return 0;
     lo = all;
     for (m = 1; m < (1u << NPART) - 1u; m++) {
         uint32_t a = 0, w;
@@ -792,9 +796,9 @@ static void mix_block(int32_t *out, uint32_t n)
             mix_part(&trk[i], n, &mx[0]);
     if (m) {
         const mixsum_t *sm = &mx[1];
-        if (C1_WAIT())
-            c1_parts(m | n << 8);
-        for (i = 0; i < n; i++) {
+        /* A timed-out job may already have advanced oscillator or effect state.
+         * Discard its incomplete mix. The HAL holds the core before returning. */
+        if (!C1_WAIT()) for (i = 0; i < n; i++) {
             mix_l[i] += sm->l[i];
             mix_r[i] += sm->r[i];
             send_d[i] += sm->d[i];
@@ -835,14 +839,6 @@ static void mix_block(int32_t *out, uint32_t n)
     }
     for (i = 0; i < n; i++) {
         int32_t l = mix_l[i], r = mix_r[i];
-        master_out(&l, &r);
-        out[2u * i] = l;
-        out[2u * i + 1u] = r;
-    }
-    return;
-    for (i = 0; i < n; i++) {
-        int32_t l = mulq12r(mix_l[i] + wet[i], mg);
-        int32_t r = mulq12r(mix_r[i] + wet[i], mg);
         master_out(&l, &r);
         out[2u * i] = l;
         out[2u * i + 1u] = r;

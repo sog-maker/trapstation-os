@@ -474,15 +474,15 @@ static void gh_trkover(const gb_view_t *v)
     uint32_t t = v->sel % NTRK, n = v->fx ? 0u : lb_count(LB_NCAT, &trk[t]), j;
     lb_t e;
     char nm[24], tb[4] = {'T', (char)('1' + t), 0, 0};
-    gh_t(GX(3), GY(14), 10, "TRACK / SOUND", GH_BG, GH_BG, GA_S);
+    gh_t(GX(3), GY(14), 10, "TRACK / SOUND", GH_INK, GH_BG, GA_S);
     cv_rrect(GX(0), GY(25), GX(66) - GX(0), GY(90) - GY(25), 3, GH_RED, GH_BG);
     gh_t(GX(33), GY(67), 32, v->fx ? "FX" : tb, GH_WHITE, GH_RED, GA_M);
-    gh_t(GX(79), GY(47), 19, v->fx ? "FX" : MACHINES[v->tm[t] % NMACH].pill, GH_WHITE, GH_BG, GA_S);
+    gh_t(GX(79), GY(47), 19, v->fx ? "FX" : MACHINES[v->tm[t] % NMACH].pill, GH_INK, GH_BG, GA_S);
     if (!v->gl_cur || v->gl_idx >= n || !lb_get(LB_NCAT, &trk[t], v->gl_idx, &e, &j))
         str_cpy(nm, "OWN SOUND", sizeof nm);
     else
         lb_name(&e, nm, sizeof nm);
-    gh_tc(GX(79), GY(68), 13, nm, GH_BG, GH_BG, GX(217) - GX(79));
+    gh_tc(GX(79), GY(68), 13, nm, GH_INK, GH_BG, GX(217) - GX(79));
     cv_rect(GX(78), GY(79), GX(217) - GX(78), 1, GH_P62);
     gh_t(GX(3), GY(112), 10, "K1 < SOUND >   OCT+ RELEASE", GH_GREY, GH_BG, GA_S);
     gh_hint("K1: Sound", "OCT+ loslassen: schlie\xdf" "en");

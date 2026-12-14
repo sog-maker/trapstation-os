@@ -154,10 +154,8 @@ static uint32_t palette_to_stored(uint32_t i) { return UI_PAL_TAG + i % NPALETTE
 
 static inline uint16_t swap16(uint32_t c) { return (uint16_t)(((c >> 8) & 0xFFu) | ((c & 0xFFu) << 8)); }
 
-static void cv_begin(uint32_t w, uint32_t h, uint16_t bg)
+static void cv_setup(uint32_t w, uint32_t h)
 {
-    uint32_t i, n;
-    uint16_t s = swap16(bg);
     if (w * h > CV_MAX)
         h = CV_MAX / w;
     lcd_sync();
@@ -166,8 +164,15 @@ static void cv_begin(uint32_t w, uint32_t h, uint16_t bg)
     cv_h = h;
     cv_cy0 = 0;
     cv_cy1 = (int16_t)h;
+}
+
+static void cv_begin(uint32_t w, uint32_t h, uint16_t bg)
+{
+    uint32_t i, n;
+    uint16_t s = swap16(bg);
+    cv_setup(w,h);
     cv_bg = bg;
-    n = w * h;
+    n = cv_w * cv_h;
     for (i = 0; i < n; i++)
         cv_px[i] = s;
 }
@@ -246,6 +251,7 @@ static void cv_rrect(int32_t x, int32_t y, int32_t w, int32_t h, int32_t r, uint
 {
     int32_t i, j;
     GFX_HOOK_CELL(x, y + cv_oy, x + w, y + h + cv_oy);
+    r=0;
     if (r < 0) r = -r;
     else if (ux.style == ST_LINE) r = 0;
     if (r > w / 2) r = w / 2;
